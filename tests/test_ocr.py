@@ -14,6 +14,26 @@ class FakeEasyOCR:
             return ["aa 00 aa"]
 
 
+class FakeEasyOCRFatura:
+    class Reader:
+        def __init__(self, languages, gpu=False):
+            self.languages = languages
+            self.gpu = gpu
+
+        def readtext(self, path, detail=0, paragraph=False):
+            return ["Fatura 2024 NIF 123456789 Matricula AB-12-CD Total 19,99"]
+
+
+class FakeEasyOCRMultiplas:
+    class Reader:
+        def __init__(self, languages, gpu=False):
+            self.languages = languages
+            self.gpu = gpu
+
+        def readtext(self, path, detail=0, paragraph=False):
+            return ["AB_12_CD ... e depois AB-12-CD"]
+
+
 class OCRTests(unittest.TestCase):
     def test_valida_os_quatro_formatos_classicos(self) -> None:
         matriculas = ("AA-00-AA", "00-AA-00", "00-00-AA", "AA-00-00")
@@ -56,6 +76,20 @@ class OCRTests(unittest.TestCase):
         self.assertEqual(resultado["matricula_normalizada"], "AA-00-AA")
         self.assertEqual(resultado["texto_bruto"], "aa 00 aa")
         self.assertIsNone(resultado["erro"])
+
+    def test_ler_matricula_de_upload_encontra_matricula_no_meio_de_texto(self) -> None:
+        with patch("ocr._carregar_easyocr", return_value=FakeEasyOCRFatura):
+            resultado = ocr.ler_matricula_de_upload(b"imagem")
+
+        self.assertTrue(resultado["valida"])
+        self.assertEqual(resultado["matricula_normalizada"], "AB-12-CD")
+
+    def test_ler_matricula_de_upload_prefere_separador_classico(self) -> None:
+        with patch("ocr._carregar_easyocr", return_value=FakeEasyOCRMultiplas):
+            resultado = ocr.ler_matricula_de_upload(b"imagem")
+
+        self.assertTrue(resultado["valida"])
+        self.assertEqual(resultado["matricula_normalizada"], "AB-12-CD")
 
 
 if __name__ == "__main__":

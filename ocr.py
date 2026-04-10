@@ -164,14 +164,77 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
         }
 
     texto_bruto = " ".join(fragmentos).strip()
-    matricula = normalizar_matricula(texto_bruto)
+
+    # Nivel A: tentar normalizar cada fragmento individualmente.
+    # So faz sentido para fragmentos curtos; em texto longo pode normalizar os 6 primeiros
+    # caracteres e gerar falso positivo (ex: "Fatura ...").
+    melhor_fragmento: tuple[tuple[int, int, int], str] | None = None
+    for fragmento in fragmentos:
+        if len(fragmento) > 20:
+            continue
+        matricula = normalizar_matricula(fragmento)
+        if not matricula:
+            continue
+
+        texto_limpo = _limpar_texto(fragmento)
+        ruido = len(fragmento) - len(texto_limpo)
+        excesso = max(0, len(texto_limpo) - 6)
+        score = (excesso, ruido, len(fragmento))
+
+        if melhor_fragmento is None or score < melhor_fragmento[0]:
+            melhor_fragmento = (score, matricula)
+
+    if melhor_fragmento:
+        return {
+            "texto_bruto": texto_bruto,
+            "matricula_normalizada": melhor_fragmento[1],
+            "valida": True,
+            "motor": "easyocr",
+            "erro": None,
+        }
+
+    # Nivel B: procurar candidatos no meio de texto misturado (faturas, stands, etc.).
+    # Aceita separadores opcionais: -, espaco, ponto e underscore.
+    padrao = r"\b[A-Z0-9]{2}[-\s._]?[A-Z0-9]{2}[-\s._]?[A-Z0-9]{2}\b"
+    candidatos = list(re.finditer(padrao, texto_bruto.upper()))
+
+    melhor: tuple[tuple[int, int, int, int], str] | None = None
+    for candidato in candidatos:
+        trecho = candidato.group(0)
+        matricula = normalizar_matricula(trecho)
+        if not matricula:
+            continue
+
+        # Preferir candidatos que ja parecem matricula (tem separadores ou e exatamente 6 chars).
+        tem_separador = int(any(sep in trecho for sep in "- ._"))
+        penalizacao_sem_separador = 0 if tem_separador else 1
+
+        preferencia_separador = 0
+        if "." in trecho or "_" in trecho:
+            preferencia_separador = 1
+
+        penalizacao_nao_alfanumerico = sum(1 for ch in trecho if not ch.isalnum())
+        posicao = candidato.start()
+        score = (
+            penalizacao_sem_separador,
+            preferencia_separador,
+            penalizacao_nao_alfanumerico,
+            posicao,
+        )
+
+        if melhor is None or score < melhor[0]:
+            melhor = (score, matricula)
+
+    matricula_final = melhor[1] if melhor else None
 
     return {
         "texto_bruto": texto_bruto,
-        "matricula_normalizada": matricula,
-        "valida": matricula is not None,
+        "matricula_normalizada": matricula_final,
+        "valida": matricula_final is not None,
         "motor": "easyocr",
-        "erro": None if matricula else "Nao foi possivel identificar uma matricula valida.",
+        "erro": None
+        if matricula_final
+        else "Nao foi possivel encontrar uma matricula valida no meio do texto.",
     }
 
 
