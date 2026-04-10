@@ -17,6 +17,7 @@ from algoritmos import (
     procura_sofrega,
 )
 from dados import CIDADES, FARO, GRAFO, HEURISTICA_FARO
+from geocoding import construir_heuristica_por_destino
 from llm import obter_atracoes, verificar_disponibilidade_ollama
 from ocr import ler_matricula_de_upload, obter_status_motor_ocr
 
@@ -32,18 +33,29 @@ ALGORITMOS_DISPONIVEIS = (
 def executar_procura(
     algoritmo: str,
     origem: str,
+    destino: str = DESTINO_DEMONSTRACAO,
     limite: int | None = None,
 ) -> ResultadoProcura:
     if algoritmo == "Custo Uniforme":
-        return custo_uniforme(GRAFO, origem, DESTINO_DEMONSTRACAO)
+        return custo_uniforme(GRAFO, origem, destino)
     if algoritmo == "Profundidade Limitada":
         if limite is None:
             raise ValueError("O algoritmo de profundidade limitada exige um limite.")
-        return profundidade_limitada(GRAFO, origem, DESTINO_DEMONSTRACAO, limite)
+        return profundidade_limitada(GRAFO, origem, destino, limite)
+
+    heuristica = HEURISTICA_FARO
+    if destino != FARO:
+        try:
+            heuristica = construir_heuristica_por_destino(CIDADES, destino)
+        except ValueError as exc:
+            raise ValueError(
+                f"Nao foi possivel calcular heuristica por geocoding para o destino '{destino}': {exc}"
+            ) from exc
+
     if algoritmo == "Procura Sôfrega":
-        return procura_sofrega(GRAFO, HEURISTICA_FARO, origem, DESTINO_DEMONSTRACAO)
+        return procura_sofrega(GRAFO, heuristica, origem, destino)
     if algoritmo == "A*":
-        return a_estrela(GRAFO, HEURISTICA_FARO, origem, DESTINO_DEMONSTRACAO)
+        return a_estrela(GRAFO, heuristica, origem, destino)
 
     raise ValueError(f"Algoritmo desconhecido: {algoritmo}")
 
@@ -138,13 +150,14 @@ def render_app() -> None:
     with col_origem:
         origem = st.selectbox("Cidade de origem", CIDADES, index=0)
     with col_destino:
-        st.text_input(
+        destino = st.selectbox(
             "Destino",
-            value=DESTINO_DEMONSTRACAO,
-            disabled=True,
+            CIDADES,
+            index=CIDADES.index(DESTINO_DEMONSTRACAO),
             help=(
-                "O destino e fixo em Faro porque a heuristica (Tabela 2) foi definida "
-                "como distancia em linha reta ate Faro."
+                "Para Faro usa-se a heuristica fixa (Tabela 2). Para outros destinos, "
+                "a heuristica e calculada com base em coordenadas (lat/lon) e distancia "
+                "em linha reta."
             ),
         )
     with col_algoritmo:
@@ -163,7 +176,7 @@ def render_app() -> None:
 
     if st.button("Calcular percurso", type="primary"):
         try:
-            resultado = executar_procura(algoritmo, origem, limite)
+            resultado = executar_procura(algoritmo, origem, destino, limite)
         except ValueError as exc:
             st.error(str(exc))
             return
