@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import tempfile
 from types import ModuleType
-from typing import TypedDict
+from typing import Any, TypedDict
 
 FORMAS_MATRICULA = ("LLDDLL", "DDLLDD", "DDDDLL", "LLDDDD")
 MAPA_LETRAS = {
@@ -54,9 +55,29 @@ def _carregar_easyocr() -> ModuleType:
     return easyocr
 
 
+def _carregar_yolo() -> Any:
+    try:
+        from ultralytics import YOLO
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError(
+            "Ultralytics/YOLO nao esta instalado. Instale 'ultralytics' para ativar o detetor."
+        ) from exc
+
+    return YOLO
+
+
 def obter_status_motor_ocr() -> tuple[bool, str | None]:
     try:
         _carregar_easyocr()
+    except ModuleNotFoundError as exc:
+        return False, str(exc)
+
+    return True, None
+
+
+def obter_status_detector_matricula() -> tuple[bool, str | None]:
+    try:
+        _carregar_yolo()
     except ModuleNotFoundError as exc:
         return False, str(exc)
 
@@ -134,6 +155,73 @@ def _extrair_texto_com_easyocr(imagem_bytes: bytes) -> list[str]:
             os.remove(caminho_temporario)
 
 
+def _recortar_matricula_com_yolo(
+    imagem_bytes: bytes,
+    *,
+    pesos: str = "keremberke/yolov8n-license-plate",
+    margem: float = 0.15,
+) -> bytes | None:
+    """Tenta detetar e recortar a matrícula.
+
+    Retorna o recorte (PNG) ou None se não houver deteção/YOLO indisponível.
+    """
+
+    from PIL import Image
+
+    YOLO = _carregar_yolo()
+
+    imagem = Image.open(io.BytesIO(imagem_bytes)).convert("RGB")
+    modelo = YOLO(pesos)
+
+    resultados = modelo.predict(imagem, verbose=False)
+    if not resultados:
+        return None
+
+    resultado = resultados[0]
+    caixas = getattr(resultado, "boxes", None)
+    if caixas is None:
+        return None
+
+    melhor: tuple[float, float, tuple[float, float, float, float]] | None = None
+
+    confs = getattr(caixas, "conf", None)
+    xys = getattr(caixas, "xyxy", None)
+    if confs is None or xys is None:
+        return None
+
+    conf_list = confs.tolist()
+    xyxy_list = xys.tolist()
+
+    for conf, xyxy in zip(conf_list, xyxy_list, strict=False):
+        x1, y1, x2, y2 = (float(xyxy[0]), float(xyxy[1]), float(xyxy[2]), float(xyxy[3]))
+        area = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+        score = (float(conf), area)
+        if melhor is None or score > (melhor[0], melhor[1]):
+            melhor = (score[0], score[1], (x1, y1, x2, y2))
+
+    if melhor is None:
+        return None
+
+    _, _, (x1, y1, x2, y2) = melhor
+
+    largura, altura = imagem.size
+    dx = (x2 - x1) * margem
+    dy = (y2 - y1) * margem
+
+    x1n = max(0, int(x1 - dx))
+    y1n = max(0, int(y1 - dy))
+    x2n = min(largura, int(x2 + dx))
+    y2n = min(altura, int(y2 + dy))
+
+    if x2n <= x1n or y2n <= y1n:
+        return None
+
+    recorte = imagem.crop((x1n, y1n, x2n, y2n))
+    buffer = io.BytesIO()
+    recorte.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
     if not imagem_bytes:
         return {
@@ -144,14 +232,28 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
             "erro": "Nenhuma imagem foi enviada para OCR.",
         }
 
+    imagem_para_ocr = imagem_bytes
+    motor = "easyocr"
+
     try:
-        fragmentos = _extrair_texto_com_easyocr(imagem_bytes)
+        recorte = _recortar_matricula_com_yolo(imagem_bytes)
+    except ModuleNotFoundError:
+        recorte = None
+    except Exception as exc:  # pragma: no cover - protecao de runtime
+        recorte = None
+
+    if recorte:
+        imagem_para_ocr = recorte
+        motor = "easyocr+yolo"
+
+    try:
+        fragmentos = _extrair_texto_com_easyocr(imagem_para_ocr)
     except ModuleNotFoundError as exc:
         return {
             "texto_bruto": "",
             "matricula_normalizada": None,
             "valida": False,
-            "motor": "easyocr",
+            "motor": motor,
             "erro": str(exc),
         }
     except Exception as exc:  # pragma: no cover - protecao de runtime
@@ -159,7 +261,7 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
             "texto_bruto": "",
             "matricula_normalizada": None,
             "valida": False,
-            "motor": "easyocr",
+            "motor": motor,
             "erro": f"Falha ao processar a imagem com OCR: {exc}",
         }
 
@@ -189,7 +291,7 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
             "texto_bruto": texto_bruto,
             "matricula_normalizada": melhor_fragmento[1],
             "valida": True,
-            "motor": "easyocr",
+            "motor": motor,
             "erro": None,
         }
 
@@ -231,7 +333,7 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
         "texto_bruto": texto_bruto,
         "matricula_normalizada": matricula_final,
         "valida": matricula_final is not None,
-        "motor": "easyocr",
+        "motor": motor,
         "erro": None
         if matricula_final
         else "Nao foi possivel encontrar uma matricula valida no meio do texto.",
@@ -242,6 +344,7 @@ __all__ = [
     "ResultadoOCR",
     "ler_matricula_de_upload",
     "normalizar_matricula",
+    "obter_status_detector_matricula",
     "obter_status_motor_ocr",
     "validar_matricula",
 ]

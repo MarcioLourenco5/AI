@@ -3,3 +3,4 @@ easyocr
 pillow
 folium
 streamlit-folium
+ultralytics

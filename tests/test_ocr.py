@@ -77,6 +77,50 @@ class OCRTests(unittest.TestCase):
         self.assertEqual(resultado["texto_bruto"], "aa 00 aa")
         self.assertIsNone(resultado["erro"])
 
+    def test_ler_matricula_de_upload_usa_recorte_quando_yolo_deteta(self) -> None:
+        class FakeBoxes:
+            conf = type("T", (), {"tolist": lambda self: [0.9]})()
+            xyxy = type("T", (), {"tolist": lambda self: [[0.1, 0.1, 0.9, 0.9]]})()
+
+        class FakeResult:
+            boxes = FakeBoxes()
+
+        class FakeModel:
+            def predict(self, imagem, verbose=False):
+                return [FakeResult()]
+
+        class FakeYOLO:
+            def __init__(self, pesos):
+                self.pesos = pesos
+
+            def predict(self, imagem, verbose=False):
+                return [FakeResult()]
+
+        # precisa de bytes que sejam uma imagem válida para o Pillow abrir
+        imagem_minima = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc````\x00\x00\x00\x05\x00\x01"
+            b"\x0d\n\x2d\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+
+        def fake_extrair(imagem_bytes: bytes) -> list[str]:
+            # Se veio YOLO, deve ser um PNG e não o input original.
+            self.assertNotEqual(imagem_bytes, imagem_minima)
+            self.assertTrue(imagem_bytes.startswith(b"\x89PNG"))
+            return ["aa 00 aa"]
+
+        with (
+            patch("ocr._carregar_easyocr", return_value=FakeEasyOCR),
+            patch("ocr._carregar_yolo", return_value=FakeYOLO),
+            patch("ocr._recortar_matricula_com_yolo", return_value=b"\x89PNGfake"),
+            patch("ocr._extrair_texto_com_easyocr", side_effect=fake_extrair),
+        ):
+            resultado = ocr.ler_matricula_de_upload(imagem_minima)
+
+        self.assertTrue(resultado["valida"])
+        self.assertEqual(resultado["matricula_normalizada"], "AA-00-AA")
+        self.assertEqual(resultado["motor"], "easyocr+yolo")
+
     def test_ler_matricula_de_upload_encontra_matricula_no_meio_de_texto(self) -> None:
         with patch("ocr._carregar_easyocr", return_value=FakeEasyOCRFatura):
             resultado = ocr.ler_matricula_de_upload(b"imagem")
