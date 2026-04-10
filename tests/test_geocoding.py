@@ -28,7 +28,7 @@ class GeocodingTests(unittest.TestCase):
                 raise ValueError("sem coords")
             return mapa[cidade]
 
-        geojson, sem_coords, _pontos = geocoding.construir_geojson_caminho(
+        geojson, sem_coords, pontos = geocoding.construir_geojson_caminho(
             ["Coimbra", "Porto"], resolver=resolver
         )
         self.assertEqual(sem_coords, ())
@@ -37,6 +37,10 @@ class GeocodingTests(unittest.TestCase):
         tipos = [f["geometry"]["type"] for f in features]
         self.assertIn("Point", tipos)
         self.assertIn("LineString", tipos)
+
+        for _cidade, lat, lon in pontos:
+            self.assertTrue(-90.0 <= lat <= 90.0)
+            self.assertTrue(-180.0 <= lon <= 180.0)
 
     def test_distancia_haversine_zero_para_pontos_iguais(self) -> None:
         self.assertAlmostEqual(

@@ -142,6 +142,11 @@ def construir_geojson_caminho(
         except ValueError:
             sem_coords.append(cidade)
             continue
+
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            sem_coords.append(cidade)
+            continue
+
         pontos.append((cidade, lat, lon))
 
     features: list[dict] = []

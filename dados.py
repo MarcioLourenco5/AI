@@ -129,7 +129,24 @@ HEURISTICA_FARO = {
 # - Faro e' sempre resolvido offline.
 # - Outras cidades podem ser resolvidas via geocoding online.
 COORDENADAS_CIDADES: dict[str, tuple[float, float]] = {
+    AVEIRO: (40.6405, -8.6538),
+    BRAGA: (41.5454, -8.4265),
+    BRAGANCA: (41.8061, -6.7567),
+    BEJA: (38.0146, -7.8632),
+    CASTELO_BRANCO: (39.8230, -7.4935),
+    COIMBRA: (40.2033, -8.4103),
+    EVORA: (38.5714, -7.9135),
     FARO: (37.0194, -7.9304),
+    GUARDA: (40.5373, -7.2683),
+    LEIRIA: (39.7436, -8.8071),
+    LISBOA: (38.7223, -9.1393),
+    PORTALEGRE: (39.2967, -7.4280),
+    PORTO: (41.1579, -8.6291),
+    SANTAREM: (39.2362, -8.6850),
+    SETUBAL: (38.5244, -8.8882),
+    VIANA: (41.6932, -8.8329),
+    VILA_REAL: (41.3006, -7.7441),
+    VISEU: (40.6566, -7.9125),
 }
 
 

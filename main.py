@@ -96,9 +96,15 @@ def render_app() -> None:
             "`streamlit run main.py`."
         )
 
+    import os
     import pydeck as pdk
 
     st.set_page_config(page_title="Painel de Frota Turistica", layout="wide")
+
+    mapbox_token = None
+    if hasattr(st, "secrets"):
+        mapbox_token = st.secrets.get("MAPBOX_API_KEY")
+    mapbox_token = mapbox_token or os.environ.get("MAPBOX_API_KEY")
     st.title("Painel de Frota Turistica")
     st.caption(
         "Login por OCR da matricula, procura de rotas para Faro e resumo "
@@ -211,26 +217,47 @@ def render_app() -> None:
                 center_lat = sum(lats) / len(lats)
                 center_lon = sum(lons) / len(lons)
 
+                if mapbox_token is None:
+                    st.warning(
+                        "MAPBOX_API_KEY nao configurada. O mapa base pode ficar em branco. "
+                        "Defina MAPBOX_API_KEY no ambiente ou em st.secrets."
+                    )
+
                 view_state = pdk.ViewState(
                     latitude=center_lat,
                     longitude=center_lon,
                     zoom=6,
                 )
+
+                features = geojson.get("features", [])
+                geojson_pontos = {
+                    "type": "FeatureCollection",
+                    "features": [
+                        feature for feature in features if feature.get("geometry", {}).get("type") == "Point"
+                    ],
+                }
+                geojson_linha = {
+                    "type": "FeatureCollection",
+                    "features": [
+                        feature
+                        for feature in features
+                        if feature.get("geometry", {}).get("type") == "LineString"
+                    ],
+                }
+
                 line_layer = pdk.Layer(
                     "GeoJsonLayer",
-                    geojson,
+                    geojson_linha,
                     stroked=True,
-                    filled=True,
-                    get_fill_color="[0, 122, 255, 200]",
+                    filled=False,
                     get_line_color="[220, 53, 69, 220]",
-                    get_line_width=200,
+                    get_line_width=4,
                     line_width_min_pixels=2,
-                    point_radius_min_pixels=6,
                     pickable=False,
                 )
                 point_layer = pdk.Layer(
                     "GeoJsonLayer",
-                    geojson,
+                    geojson_pontos,
                     stroked=False,
                     filled=True,
                     get_fill_color="[0, 122, 255, 200]",
@@ -241,6 +268,9 @@ def render_app() -> None:
                 deck = pdk.Deck(
                     initial_view_state=view_state,
                     layers=[line_layer, point_layer],
+                    map_style="mapbox://styles/mapbox/light-v10",
+                    api_keys={"mapbox": mapbox_token} if mapbox_token else None,
+                    tooltip=True,
                 )
 
                 st.subheader("Mapa do percurso")
