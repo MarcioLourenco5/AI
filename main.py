@@ -298,15 +298,23 @@ def render_app() -> None:
                 )
             else:
                 with st.status("A consultar os guias locais...", expanded=True) as status:
+                    falhas = 0
                     for cidade in resultado["caminho_final"]:
                         st.write(f"A gerar atrações para {cidade}...")
-                        resposta = obter_atracoes(cidade)
+                        resposta = obter_atracoes(cidade, timeout=10.0)
                         if resposta["disponivel"]:
                             st.markdown(f"**{cidade}**")
                             for atracao in resposta["atracoes"]:
                                 st.write(f"- {atracao}")
                         else:
+                            falhas += 1
                             st.info(f"{cidade}: {resposta['erro']}")
+                            if falhas >= 2:
+                                st.info(
+                                    "A partir deste ponto o guia turistico vai ser interrompido "
+                                    "para nao bloquear a app (demasiadas falhas no LLM)."
+                                )
+                                break
 
                     status.update(
                         label="Guia Turístico completo!", state="complete", expanded=False

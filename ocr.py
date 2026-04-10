@@ -167,7 +167,6 @@ def validar_matricula(texto: str) -> bool:
 
 
 def _extrair_texto_com_easyocr(imagem_bytes: bytes) -> list[str]:
-    limpar_cache_easyocr()
     caminho_temporario = ""
 
     try:
@@ -199,8 +198,6 @@ def _recortar_matricula_com_yolo(
     """
 
     from PIL import Image
-
-    limpar_cache_yolo()
 
     imagem = Image.open(io.BytesIO(imagem_bytes)).convert("RGB")
     modelo = obter_modelo_yolo(pesos)
@@ -277,7 +274,7 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
         recorte = _recortar_matricula_com_yolo(imagem_bytes)
     except ModuleNotFoundError:
         recorte = None
-    except Exception as exc:  # pragma: no cover - protecao de runtime
+    except Exception:  # pragma: no cover - protecao de runtime
         recorte = None
 
     if recorte:

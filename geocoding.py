@@ -50,17 +50,17 @@ def geocodificar_cidade_osm(cidade: str, timeout: float = 2.0) -> tuple[float, f
             corpo = resposta.read().decode("utf-8")
     except error.HTTPError as exc:
         if exc.code == 429:
-            erro_429 = ValueError(
+            raise ValueError(
                 "Nao foi possivel contactar o geocoding (Nominatim): Too many requests. "
                 "Aguarde alguns segundos e tente novamente."
-            )
-            _CACHE_ERROR[cidade] = erro_429
-            raise erro_429 from exc
+            ) from exc
         raise ValueError(
             f"Nao foi possivel contactar o geocoding (Nominatim): HTTP {exc.code}"
         ) from exc
     except error.URLError as exc:
-        raise ValueError(f"Nao foi possivel contactar o geocoding (Nominatim): {exc.reason}") from exc
+        raise ValueError(
+            f"Nao foi possivel contactar o geocoding (Nominatim): {exc.reason}"
+        ) from exc
     except TimeoutError as exc:
         raise ValueError("Timeout ao contactar o geocoding (Nominatim).") from exc
 
