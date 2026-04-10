@@ -119,10 +119,25 @@ def render_app() -> None:
 
     if st.session_state.matricula_autenticada is None:
         st.subheader("Login por OCR — Matricula do Veiculo")
-        imagem = st.file_uploader(
-            "Faz upload de uma imagem com a matricula do veiculo",
-            type=["png", "jpg", "jpeg"],
-        )
+
+        if "matricula_detectada" not in st.session_state:
+            st.session_state.matricula_detectada = None
+
+        tab_upload, tab_camera = st.tabs(["Fazer Upload", "Tirar Foto"])
+
+        imagem = None
+        with tab_upload:
+            imagem_up = st.file_uploader(
+                "Faz upload de uma imagem com a matricula do veiculo",
+                type=["png", "jpg", "jpeg"],
+            )
+            if imagem_up:
+                imagem = imagem_up
+
+        with tab_camera:
+            imagem_cam = st.camera_input("Tira uma foto com a webcam")
+            if imagem_cam:
+                imagem = imagem_cam
 
         if imagem is not None:
             resultado_ocr = ler_matricula_de_upload(imagem.getvalue())
@@ -133,15 +148,23 @@ def render_app() -> None:
 
             if resultado_ocr["texto_bruto"]:
                 st.write(f"Texto OCR: `{resultado_ocr['texto_bruto']}`")
+
             if resultado_ocr["valida"]:
-                st.session_state.matricula_autenticada = resultado_ocr[
+                st.session_state.matricula_detectada = resultado_ocr[
                     "matricula_normalizada"
                 ]
-                st.rerun()
             else:
+                st.session_state.matricula_detectada = None
                 st.error(
                     resultado_ocr["erro"] or "Nao foi possivel validar a matricula."
                 )
+
+        if st.session_state.matricula_detectada:
+            st.info(f"Matricula detetada: `{st.session_state.matricula_detectada}`")
+            if st.button("Confirmar matricula", type="primary"):
+                st.session_state.matricula_autenticada = st.session_state.matricula_detectada
+                st.session_state.matricula_detectada = None
+                st.rerun()
 
         return
 
@@ -201,6 +224,10 @@ def render_app() -> None:
                 + " -> ".join(resultado["caminho_final"])
             )
             st.metric("Distancia Total", f"{resultado['distancia_total']} km")
+
+            with st.expander("Ver Histórico de Iterações do Algoritmo", expanded=False):
+                tabela_iteracoes = _resultado_para_tabela(resultado)
+                st.dataframe(tabela_iteracoes, use_container_width=True)
         else:
             st.error(resultado["motivo_falha"] or "Nao foi possivel encontrar um caminho.")
 
@@ -234,10 +261,20 @@ def render_app() -> None:
                 ).add_to(mapa)
 
                 for cidade, lat, lon in pontos:
+                    cor_pino = "blue"
+                    icone = "info-sign"
+
+                    if cidade == origem:
+                        cor_pino = "green"
+                        icone = "play"
+                    elif cidade == destino:
+                        cor_pino = "red"
+                        icone = "stop"
+
                     folium.Marker(
                         location=[lat, lon],
                         tooltip=cidade,
-                        icon=folium.Icon(color="blue", icon="info-sign"),
+                        icon=folium.Icon(color=cor_pino, icon=icone),
                     ).add_to(mapa)
 
                 st_folium(

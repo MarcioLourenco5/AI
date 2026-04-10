@@ -176,7 +176,11 @@ def _extrair_texto_com_easyocr(imagem_bytes: bytes) -> list[str]:
             caminho_temporario = ficheiro.name
 
         leitor = obter_leitor_easyocr()
-        texto_extraido = leitor.readtext(caminho_temporario, detail=0, paragraph=False)
+        texto_extraido = leitor.readtext(
+            caminho_temporario,
+            detail=0,
+            paragraph=False,
+        )
         return [str(item) for item in texto_extraido]
     finally:
         if caminho_temporario and os.path.exists(caminho_temporario):
@@ -245,6 +249,12 @@ def _recortar_matricula_com_yolo(
         return None
 
     recorte = imagem.crop((x1n, y1n, x2n, y2n))
+
+    from PIL import ImageEnhance
+
+    recorte = recorte.convert("L")
+    recorte = ImageEnhance.Contrast(recorte).enhance(2.0)
+
     buffer = io.BytesIO()
     recorte.save(buffer, format="PNG")
     return buffer.getvalue()
