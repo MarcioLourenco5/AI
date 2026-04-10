@@ -125,6 +125,13 @@ HEURISTICA_FARO = {
     VISEU: 363,
 }
 
+# Coordenadas base para suporte ao modo "híbrido" no mapa.
+# - Faro e' sempre resolvido offline.
+# - Outras cidades podem ser resolvidas via geocoding online.
+COORDENADAS_CIDADES: dict[str, tuple[float, float]] = {
+    FARO: (37.0194, -7.9304),
+}
+
 
 def _adicionar_aresta(
     grafo: dict[str, dict[str, int]],
@@ -302,6 +309,7 @@ __all__ = [
     "CIDADES",
     "GRAFO",
     "HEURISTICA_FARO",
+    "COORDENADAS_CIDADES",
     "RelatorioValidacao",
     "VALIDACAO_DADOS",
     "construir_grafo_bidirecional",

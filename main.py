@@ -17,7 +17,7 @@ from algoritmos import (
     procura_sofrega,
 )
 from dados import CIDADES, FARO, GRAFO, HEURISTICA_FARO
-from geocoding import construir_heuristica_por_destino
+from geocoding import construir_geojson_caminho, construir_heuristica_por_destino
 from llm import obter_atracoes, verificar_disponibilidade_ollama
 from ocr import ler_matricula_de_upload, obter_status_motor_ocr
 
@@ -95,6 +95,8 @@ def render_app() -> None:
             "Streamlit nao esta instalado. Instale as dependencias e execute "
             "`streamlit run main.py`."
         )
+
+    import pydeck as pdk
 
     st.set_page_config(page_title="Painel de Frota Turistica", layout="wide")
     st.title("Painel de Frota Turistica")
@@ -196,8 +198,58 @@ def render_app() -> None:
         else:
             st.error(resultado["motivo_falha"] or "Nao foi possivel encontrar um caminho.")
 
-        with st.expander("Iteracoes da procura", expanded=True):
-            st.dataframe(_resultado_para_tabela(resultado), use_container_width=True)
+        if resultado["encontrado"]:
+            geojson, sem_coords, pontos = construir_geojson_caminho(resultado["caminho_final"])
+            if sem_coords:
+                st.warning(
+                    "Nao foi possivel obter coordenadas para: " + ", ".join(sem_coords)
+                )
+
+            if pontos:
+                lats = [lat for _, lat, _ in pontos]
+                lons = [lon for _, _, lon in pontos]
+                center_lat = sum(lats) / len(lats)
+                center_lon = sum(lons) / len(lons)
+
+                view_state = pdk.ViewState(
+                    latitude=center_lat,
+                    longitude=center_lon,
+                    zoom=6,
+                )
+                line_layer = pdk.Layer(
+                    "GeoJsonLayer",
+                    geojson,
+                    stroked=True,
+                    filled=True,
+                    get_fill_color="[0, 122, 255, 200]",
+                    get_line_color="[220, 53, 69, 220]",
+                    get_line_width=200,
+                    line_width_min_pixels=2,
+                    point_radius_min_pixels=6,
+                    pickable=False,
+                )
+                point_layer = pdk.Layer(
+                    "GeoJsonLayer",
+                    geojson,
+                    stroked=False,
+                    filled=True,
+                    get_fill_color="[0, 122, 255, 200]",
+                    point_radius_min_pixels=6,
+                    pickable=True,
+                )
+
+                deck = pdk.Deck(
+                    initial_view_state=view_state,
+                    layers=[line_layer, point_layer],
+                )
+
+                st.subheader("Mapa do percurso")
+                st.pydeck_chart(deck, use_container_width=True)
+            else:
+                st.info(
+                    "Percurso encontrado, mas nao foi possivel apresentar o mapa "
+                    "(sem coordenadas suficientes)."
+                )
 
         if resultado["encontrado"]:
             st.subheader("Atracoes Turisticas")

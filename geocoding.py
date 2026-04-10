@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Mapping
 from typing import Callable, Iterable
+
+from dados import COORDENADAS_CIDADES
 from urllib import error, parse, request
 
 _NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
@@ -100,20 +103,95 @@ def distancia_haversine_km(a: tuple[float, float], b: tuple[float, float]) -> fl
     return r * c
 
 
+def obter_coordenadas_cidade(
+    cidade: str,
+    geocoder: Callable[[str], tuple[float, float]] = geocodificar_cidade_osm,
+    coordenadas_fixas: Mapping[str, tuple[float, float]] | None = None,
+) -> tuple[float, float]:
+    """Resolve coordenadas de uma cidade usando coordenadas fixas como 1a opcao."""
+
+    cidade = cidade.strip()
+    if not cidade:
+        raise ValueError("A cidade nao pode ser vazia.")
+
+    if coordenadas_fixas is None:
+        coordenadas_fixas = COORDENADAS_CIDADES
+
+    coords = coordenadas_fixas.get(cidade)
+    if coords is not None:
+        return coords
+
+    return geocoder(cidade)
+
+
+def construir_geojson_caminho(
+    caminho: Iterable[str],
+    resolver: Callable[[str], tuple[float, float]] = obter_coordenadas_cidade,
+) -> tuple[dict, tuple[str, ...], tuple[tuple[str, float, float], ...]]:
+    """Cria um FeatureCollection GeoJSON (points + LineString) para um caminho.
+
+    Devolve (geojson, cidades_sem_coords, pontos).
+    """
+
+    pontos: list[tuple[str, float, float]] = []
+    sem_coords: list[str] = []
+
+    for cidade in dict.fromkeys(caminho):
+        try:
+            lat, lon = resolver(cidade)
+        except ValueError:
+            sem_coords.append(cidade)
+            continue
+        pontos.append((cidade, lat, lon))
+
+    features: list[dict] = []
+    for ordem, (cidade, lat, lon) in enumerate(pontos, start=1):
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                "properties": {"cidade": cidade, "ordem": ordem},
+            }
+        )
+
+    if len(pontos) >= 2:
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[lon, lat] for _, lat, lon in pontos],
+                },
+                "properties": {"tipo": "percurso"},
+            }
+        )
+
+    return {"type": "FeatureCollection", "features": features}, tuple(sem_coords), tuple(pontos)
+
+
 def construir_heuristica_por_destino(
     cidades: Iterable[str],
     destino: str,
     geocoder: Callable[[str], tuple[float, float]] = geocodificar_cidade_osm,
+    coordenadas_fixas: Mapping[str, tuple[float, float]] | None = None,
 ) -> dict[str, int]:
     destino = destino.strip()
     if not destino:
         raise ValueError("O destino nao pode ser vazio.")
 
-    destino_coords = geocoder(destino)
+    destino_coords = obter_coordenadas_cidade(
+        destino,
+        geocoder=geocoder,
+        coordenadas_fixas=coordenadas_fixas,
+    )
     heuristica: dict[str, int] = {}
 
     for cidade in cidades:
-        coords = geocoder(cidade)
+        coords = obter_coordenadas_cidade(
+            cidade,
+            geocoder=geocoder,
+            coordenadas_fixas=coordenadas_fixas,
+        )
         dist = distancia_haversine_km(coords, destino_coords)
         heuristica[cidade] = int(round(dist))
 
@@ -122,7 +200,9 @@ def construir_heuristica_por_destino(
 
 
 __all__ = [
+    "construir_geojson_caminho",
     "construir_heuristica_por_destino",
     "distancia_haversine_km",
     "geocodificar_cidade_osm",
+    "obter_coordenadas_cidade",
 ]
