@@ -51,9 +51,17 @@ def executar_procura(
 def _resultado_para_tabela(resultado: ResultadoProcura) -> list[dict[str, Any]]:
     tabela: list[dict[str, Any]] = []
     for iteracao in resultado["iteracoes"]:
-        fronteira = " | ".join(
-            f"{estado['no']} ({estado['custo']})" for estado in iteracao["fronteira"]
-        )
+        itens_fronteira: list[str] = []
+        for estado in iteracao["fronteira"]:
+            prioridade = estado["prioridade"]
+            heuristica = estado["heuristica"]
+            if prioridade is not None:
+                itens_fronteira.append(
+                    f"{estado['no']} (f={prioridade}, g={estado['custo']}, h={heuristica})"
+                )
+            else:
+                itens_fronteira.append(f"{estado['no']} (g={estado['custo']})")
+
         tabela.append(
             {
                 "Iteracao": iteracao["indice"],
@@ -63,7 +71,7 @@ def _resultado_para_tabela(resultado: ResultadoProcura) -> list[dict[str, Any]]:
                 "Profundidade": iteracao["profundidade"],
                 "Prioridade": iteracao["prioridade_expandida"],
                 "Heuristica": iteracao["heuristica_expandida"],
-                "Fronteira": fronteira,
+                "Fronteira": " | ".join(itens_fronteira),
             }
         )
     return tabela
@@ -91,23 +99,38 @@ def render_app() -> None:
     if not ollama_disponivel:
         st.warning(f"LLM local indisponivel neste ambiente: {ollama_erro}")
 
-    st.subheader("Login por OCR")
-    imagem = st.file_uploader(
-        "Faz upload de uma imagem com a matricula do veiculo",
-        type=["png", "jpg", "jpeg"],
-    )
+    if "matricula_autenticada" not in st.session_state:
+        st.session_state.matricula_autenticada = None
 
-    if imagem is not None:
-        resultado_ocr = ler_matricula_de_upload(imagem.getvalue())
-        if resultado_ocr["texto_bruto"]:
-            st.write(f"Texto OCR: `{resultado_ocr['texto_bruto']}`")
-        if resultado_ocr["valida"]:
-            st.success(
-                f"Matricula validada: `{resultado_ocr['matricula_normalizada']}` "
-                f"via {resultado_ocr['motor']}"
-            )
-        else:
-            st.error(resultado_ocr["erro"] or "Nao foi possivel validar a matricula.")
+    if st.session_state.matricula_autenticada is None:
+        st.subheader("Login por OCR — Matricula do Veiculo")
+        imagem = st.file_uploader(
+            "Faz upload de uma imagem com a matricula do veiculo",
+            type=["png", "jpg", "jpeg"],
+        )
+
+        if imagem is not None:
+            resultado_ocr = ler_matricula_de_upload(imagem.getvalue())
+            if resultado_ocr["texto_bruto"]:
+                st.write(f"Texto OCR: `{resultado_ocr['texto_bruto']}`")
+            if resultado_ocr["valida"]:
+                st.session_state.matricula_autenticada = resultado_ocr[
+                    "matricula_normalizada"
+                ]
+                st.rerun()
+            else:
+                st.error(
+                    resultado_ocr["erro"] or "Nao foi possivel validar a matricula."
+                )
+
+        return
+
+    st.success(
+        f"Sessao iniciada com a matricula `{st.session_state.matricula_autenticada}`"
+    )
+    if st.button("Terminar sessao"):
+        st.session_state.matricula_autenticada = None
+        st.rerun()
 
     st.subheader("Procura de Rotas")
     col_origem, col_destino, col_algoritmo = st.columns(3)
@@ -115,7 +138,15 @@ def render_app() -> None:
     with col_origem:
         origem = st.selectbox("Cidade de origem", CIDADES, index=0)
     with col_destino:
-        st.text_input("Destino", value=DESTINO_DEMONSTRACAO, disabled=True)
+        st.text_input(
+            "Destino",
+            value=DESTINO_DEMONSTRACAO,
+            disabled=True,
+            help=(
+                "O destino e fixo em Faro porque a heuristica (Tabela 2) foi definida "
+                "como distancia em linha reta ate Faro."
+            ),
+        )
     with col_algoritmo:
         algoritmo = st.selectbox("Algoritmo", ALGORITMOS_DISPONIVEIS)
 
@@ -144,6 +175,7 @@ def render_app() -> None:
 
         if resultado["encontrado"]:
             st.success(
+                f"Matricula: `{st.session_state.matricula_autenticada}` | "
                 "Caminho encontrado: "
                 + " -> ".join(resultado["caminho_final"])
             )

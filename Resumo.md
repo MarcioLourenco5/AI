@@ -109,3 +109,7 @@ streamlit run main.py
 - Fazer um teste manual ponta a ponta com uma imagem real de matricula.
 - Refinar o layout da interface para a apresentacao final.
 - Adicionar testes de interface mais proximos do uso real quando o ambiente de UI estiver pronto.
+
+
+
+python -m pip install -r requirements.txt  

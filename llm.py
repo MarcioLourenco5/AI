@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 from typing import TypedDict
 from urllib import error, request
 
@@ -74,7 +75,7 @@ def verificar_disponibilidade_ollama(timeout: float = 1.0) -> tuple[bool, str | 
         return False, f"Ollama indisponivel em {OLLAMA_BASE_URL}: {exc}"
 
 
-def obter_atracoes(cidade: str, timeout: float = 10.0) -> ResultadoLLM:
+def obter_atracoes(cidade: str, timeout: float = 45.0) -> ResultadoLLM:
     if not cidade.strip():
         raise ValueError("A cidade nao pode ser vazia.")
 
@@ -94,13 +95,16 @@ def obter_atracoes(cidade: str, timeout: float = 10.0) -> ResultadoLLM:
     try:
         with request.urlopen(pedido, timeout=timeout) as resposta_http:
             resposta_bruta = resposta_http.read().decode("utf-8")
-    except error.URLError as exc:
+    except socket.timeout:
         return {
             "cidade": cidade,
             "atracoes": [],
             "resposta_bruta": "",
             "disponivel": False,
-            "erro": f"Nao foi possivel contactar o Ollama: {exc.reason}",
+            "erro": (
+                "O pedido ao Ollama excedeu o tempo limite. "
+                f"Endpoint={OLLAMA_BASE_URL} model={OLLAMA_MODEL} timeout={timeout}s"
+            ),
         }
     except TimeoutError:
         return {
@@ -108,7 +112,21 @@ def obter_atracoes(cidade: str, timeout: float = 10.0) -> ResultadoLLM:
             "atracoes": [],
             "resposta_bruta": "",
             "disponivel": False,
-            "erro": "O pedido ao Ollama excedeu o tempo limite.",
+            "erro": (
+                "O pedido ao Ollama excedeu o tempo limite. "
+                f"Endpoint={OLLAMA_BASE_URL} model={OLLAMA_MODEL} timeout={timeout}s"
+            ),
+        }
+    except error.URLError as exc:
+        return {
+            "cidade": cidade,
+            "atracoes": [],
+            "resposta_bruta": "",
+            "disponivel": False,
+            "erro": (
+                f"Nao foi possivel contactar o Ollama: {exc.reason}. "
+                f"Endpoint={OLLAMA_BASE_URL} model={OLLAMA_MODEL}"
+            ),
         }
     except Exception as exc:  # pragma: no cover - protecao de runtime
         return {
