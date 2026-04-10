@@ -126,6 +126,11 @@ def render_app() -> None:
 
         if imagem is not None:
             resultado_ocr = ler_matricula_de_upload(imagem.getvalue())
+
+            recorte = resultado_ocr.get("imagem_recortada")
+            if recorte:
+                st.image(recorte, caption="Matrícula detetada pelo YOLO", width=300)
+
             if resultado_ocr["texto_bruto"]:
                 st.write(f"Texto OCR: `{resultado_ocr['texto_bruto']}`")
             if resultado_ocr["valida"]:
@@ -255,14 +260,20 @@ def render_app() -> None:
                     "para gerar as atracoes turisticas."
                 )
             else:
-                for cidade in resultado["caminho_final"]:
-                    resposta = obter_atracoes(cidade)
-                    if resposta["disponivel"]:
-                        st.markdown(f"**{cidade}**")
-                        for atracao in resposta["atracoes"]:
-                            st.write(f"- {atracao}")
-                    else:
-                        st.info(f"{cidade}: {resposta['erro']}")
+                with st.status("A consultar os guias locais...", expanded=True) as status:
+                    for cidade in resultado["caminho_final"]:
+                        st.write(f"A gerar atrações para {cidade}...")
+                        resposta = obter_atracoes(cidade)
+                        if resposta["disponivel"]:
+                            st.markdown(f"**{cidade}**")
+                            for atracao in resposta["atracoes"]:
+                                st.write(f"- {atracao}")
+                        else:
+                            st.info(f"{cidade}: {resposta['erro']}")
+
+                    status.update(
+                        label="Guia Turístico completo!", state="complete", expanded=False
+                    )
 
 
 if __name__ == "__main__":

@@ -4,3 +4,4 @@ pillow
 folium
 streamlit-folium
 ultralytics
+pytest

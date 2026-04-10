@@ -6,6 +6,7 @@ import io
 import os
 import re
 import tempfile
+from functools import lru_cache
 from types import ModuleType
 from typing import Any, TypedDict
 
@@ -42,6 +43,10 @@ class ResultadoOCR(TypedDict):
     valida: bool
     motor: str
     erro: str | None
+
+
+class ResultadoOCRComRecorte(ResultadoOCR, total=False):
+    imagem_recortada: bytes
 
 
 def _carregar_easyocr() -> ModuleType:
@@ -82,6 +87,29 @@ def obter_status_detector_matricula() -> tuple[bool, str | None]:
         return False, str(exc)
 
     return True, None
+
+
+@lru_cache(maxsize=1)
+def obter_leitor_easyocr() -> Any:
+    # Cache so we don't reload the OCR model per request,
+    # but still respect test patches of _carregar_easyocr.
+    easyocr = _carregar_easyocr()
+    return easyocr.Reader(["en"], gpu=False)
+
+
+def limpar_cache_easyocr() -> None:
+    obter_leitor_easyocr.cache_clear()
+
+
+@lru_cache(maxsize=4)
+def obter_modelo_yolo(pesos: str) -> Any:
+    # Cache per `pesos`, but still respect test patches of _carregar_yolo.
+    YOLO = _carregar_yolo()
+    return YOLO(pesos)
+
+
+def limpar_cache_yolo() -> None:
+    obter_modelo_yolo.cache_clear()
 
 
 def _limpar_texto(texto: str) -> str:
@@ -139,7 +167,7 @@ def validar_matricula(texto: str) -> bool:
 
 
 def _extrair_texto_com_easyocr(imagem_bytes: bytes) -> list[str]:
-    easyocr = _carregar_easyocr()
+    limpar_cache_easyocr()
     caminho_temporario = ""
 
     try:
@@ -147,7 +175,7 @@ def _extrair_texto_com_easyocr(imagem_bytes: bytes) -> list[str]:
             ficheiro.write(imagem_bytes)
             caminho_temporario = ficheiro.name
 
-        leitor = easyocr.Reader(["en"], gpu=False)
+        leitor = obter_leitor_easyocr()
         texto_extraido = leitor.readtext(caminho_temporario, detail=0, paragraph=False)
         return [str(item) for item in texto_extraido]
     finally:
@@ -168,10 +196,10 @@ def _recortar_matricula_com_yolo(
 
     from PIL import Image
 
-    YOLO = _carregar_yolo()
+    limpar_cache_yolo()
 
     imagem = Image.open(io.BytesIO(imagem_bytes)).convert("RGB")
-    modelo = YOLO(pesos)
+    modelo = obter_modelo_yolo(pesos)
 
     resultados = modelo.predict(imagem, verbose=False)
     if not resultados:
@@ -287,13 +315,16 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
             melhor_fragmento = (score, matricula)
 
     if melhor_fragmento:
-        return {
+        resultado: ResultadoOCRComRecorte = {
             "texto_bruto": texto_bruto,
             "matricula_normalizada": melhor_fragmento[1],
             "valida": True,
             "motor": motor,
             "erro": None,
         }
+        if recorte:
+            resultado["imagem_recortada"] = recorte
+        return resultado
 
     # Nivel B: procurar candidatos no meio de texto misturado (faturas, stands, etc.).
     # Aceita separadores opcionais: -, espaco, ponto e underscore.
@@ -329,7 +360,7 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
 
     matricula_final = melhor[1] if melhor else None
 
-    return {
+    resultado_final: ResultadoOCRComRecorte = {
         "texto_bruto": texto_bruto,
         "matricula_normalizada": matricula_final,
         "valida": matricula_final is not None,
@@ -338,10 +369,14 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
         if matricula_final
         else "Nao foi possivel encontrar uma matricula valida no meio do texto.",
     }
+    if recorte:
+        resultado_final["imagem_recortada"] = recorte
+    return resultado_final
 
 
 __all__ = [
     "ResultadoOCR",
+    "ResultadoOCRComRecorte",
     "ler_matricula_de_upload",
     "normalizar_matricula",
     "obter_status_detector_matricula",
