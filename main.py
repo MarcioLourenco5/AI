@@ -96,15 +96,10 @@ def render_app() -> None:
             "`streamlit run main.py`."
         )
 
-    import os
-    import pydeck as pdk
+    import folium
+    from streamlit_folium import st_folium
 
     st.set_page_config(page_title="Painel de Frota Turistica", layout="wide")
-
-    mapbox_token = None
-    if hasattr(st, "secrets"):
-        mapbox_token = st.secrets.get("MAPBOX_API_KEY")
-    mapbox_token = mapbox_token or os.environ.get("MAPBOX_API_KEY")
     st.title("Painel de Frota Turistica")
     st.caption(
         "Login por OCR da matricula, procura de rotas para Faro e resumo "
@@ -205,7 +200,7 @@ def render_app() -> None:
             st.error(resultado["motivo_falha"] or "Nao foi possivel encontrar um caminho.")
 
         if resultado["encontrado"]:
-            geojson, sem_coords, pontos = construir_geojson_caminho(resultado["caminho_final"])
+            _, sem_coords, pontos = construir_geojson_caminho(resultado["caminho_final"])
             if sem_coords:
                 st.warning(
                     "Nao foi possivel obter coordenadas para: " + ", ".join(sem_coords)
@@ -217,64 +212,35 @@ def render_app() -> None:
                 center_lat = sum(lats) / len(lats)
                 center_lon = sum(lons) / len(lons)
 
-                if mapbox_token is None:
-                    st.warning(
-                        "MAPBOX_API_KEY nao configurada. O mapa base pode ficar em branco. "
-                        "Defina MAPBOX_API_KEY no ambiente ou em st.secrets."
-                    )
-
-                view_state = pdk.ViewState(
-                    latitude=center_lat,
-                    longitude=center_lon,
-                    zoom=6,
-                )
-
-                features = geojson.get("features", [])
-                geojson_pontos = {
-                    "type": "FeatureCollection",
-                    "features": [
-                        feature for feature in features if feature.get("geometry", {}).get("type") == "Point"
-                    ],
-                }
-                geojson_linha = {
-                    "type": "FeatureCollection",
-                    "features": [
-                        feature
-                        for feature in features
-                        if feature.get("geometry", {}).get("type") == "LineString"
-                    ],
-                }
-
-                line_layer = pdk.Layer(
-                    "GeoJsonLayer",
-                    geojson_linha,
-                    stroked=True,
-                    filled=False,
-                    get_line_color="[220, 53, 69, 220]",
-                    get_line_width=4,
-                    line_width_min_pixels=2,
-                    pickable=False,
-                )
-                point_layer = pdk.Layer(
-                    "GeoJsonLayer",
-                    geojson_pontos,
-                    stroked=False,
-                    filled=True,
-                    get_fill_color="[0, 122, 255, 200]",
-                    point_radius_min_pixels=6,
-                    pickable=True,
-                )
-
-                deck = pdk.Deck(
-                    initial_view_state=view_state,
-                    layers=[line_layer, point_layer],
-                    map_style="mapbox://styles/mapbox/light-v10",
-                    api_keys={"mapbox": mapbox_token} if mapbox_token else None,
-                    tooltip=True,
-                )
-
                 st.subheader("Mapa do percurso")
-                st.pydeck_chart(deck, use_container_width=True)
+
+                mapa = folium.Map(
+                    location=[center_lat, center_lon],
+                    zoom_start=6,
+                    tiles="OpenStreetMap",
+                )
+
+                coords_rota = [[lat, lon] for _, lat, lon in pontos]
+                folium.PolyLine(
+                    coords_rota,
+                    color="#DC3545",
+                    weight=4,
+                    opacity=0.8,
+                ).add_to(mapa)
+
+                for cidade, lat, lon in pontos:
+                    folium.Marker(
+                        location=[lat, lon],
+                        tooltip=cidade,
+                        icon=folium.Icon(color="blue", icon="info-sign"),
+                    ).add_to(mapa)
+
+                st_folium(
+                    mapa,
+                    use_container_width=True,
+                    height=500,
+                    returned_objects=[],
+                )
             else:
                 st.info(
                     "Percurso encontrado, mas nao foi possivel apresentar o mapa "

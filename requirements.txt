@@ -1,3 +1,5 @@
 streamlit
 easyocr
 pillow
+folium
+streamlit-folium
