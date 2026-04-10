@@ -34,6 +34,26 @@ class FakeEasyOCRMultiplas:
             return ["AB_12_CD ... e depois AB-12-CD"]
 
 
+class FakeEasyOCRDE2020:
+    class Reader:
+        def __init__(self, languages, gpu=False):
+            self.languages = languages
+            self.gpu = gpu
+
+        def readtext(self, path, detail=0, paragraph=False):
+            return ["Texto irrelevante DE 2020 mais texto"]
+
+
+class FakeEasyOCRRuidoDuplicado:
+    class Reader:
+        def __init__(self, languages, gpu=False):
+            self.languages = languages
+            self.gpu = gpu
+
+        def readtext(self, path, detail=0, paragraph=False):
+            return ["12 12 E AA E 07 07 P"]
+
+
 class OCRTests(unittest.TestCase):
     def test_valida_os_quatro_formatos_classicos(self) -> None:
         matriculas = ("AA-00-AA", "00-AA-00", "00-00-AA", "AA-00-00")
@@ -134,6 +154,20 @@ class OCRTests(unittest.TestCase):
 
         self.assertTrue(resultado["valida"])
         self.assertEqual(resultado["matricula_normalizada"], "AB-12-CD")
+
+    def test_ler_matricula_de_upload_nao_valida_de_2020(self) -> None:
+        with patch("ocr._carregar_easyocr", return_value=FakeEasyOCRDE2020):
+            resultado = ocr.ler_matricula_de_upload(b"imagem")
+
+        self.assertFalse(resultado["valida"])
+        self.assertIsNone(resultado["matricula_normalizada"])
+
+    def test_ler_matricula_de_upload_recupera_de_ruido_duplicado(self) -> None:
+        with patch("ocr._carregar_easyocr", return_value=FakeEasyOCRRuidoDuplicado):
+            resultado = ocr.ler_matricula_de_upload(b"imagem")
+
+        self.assertTrue(resultado["valida"])
+        self.assertEqual(resultado["matricula_normalizada"], "12-AA-07")
 
 
 if __name__ == "__main__":

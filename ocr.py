@@ -89,16 +89,13 @@ def obter_status_detector_matricula() -> tuple[bool, str | None]:
     return True, None
 
 
-@lru_cache(maxsize=1)
 def obter_leitor_easyocr() -> Any:
-    # Cache so we don't reload the OCR model per request,
-    # but still respect test patches of _carregar_easyocr.
     easyocr = _carregar_easyocr()
     return easyocr.Reader(["en"], gpu=False)
 
 
 def limpar_cache_easyocr() -> None:
-    obter_leitor_easyocr.cache_clear()
+    return
 
 
 @lru_cache(maxsize=4)
@@ -334,9 +331,10 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
         return resultado
 
     # Nivel B: procurar candidatos no meio de texto misturado (faturas, stands, etc.).
-    # Aceita separadores opcionais: -, espaco, ponto e underscore.
-    padrao = r"\b[A-Z0-9]{2}[-\s._]?[A-Z0-9]{2}[-\s._]?[A-Z0-9]{2}\b"
-    candidatos = list(re.finditer(padrao, texto_bruto.upper()))
+    # Evita falsos positivos ao exigir separadores OU 6 caracteres exatos.
+    padrao_rigoroso = r"\b(?:[A-Z0-9]{6}|[A-Z0-9]{2}[-\s._]+[A-Z0-9]{2}[-\s._]+[A-Z0-9]{2})\b"
+    texto_upper = texto_bruto.upper()
+    candidatos = list(re.finditer(padrao_rigoroso, texto_upper))
 
     melhor: tuple[tuple[int, int, int, int], str] | None = None
     for candidato in candidatos:
@@ -345,27 +343,62 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
         if not matricula:
             continue
 
-        # Preferir candidatos que ja parecem matricula (tem separadores ou e exatamente 6 chars).
-        tem_separador = int(any(sep in trecho for sep in "- ._"))
-        penalizacao_sem_separador = 0 if tem_separador else 1
+        start = candidato.start()
+
+        # Guard contra casos do tipo "DE 2020" -> "DE 20 20".
+        # Se o candidato so usa espacos e o match contem 2 blocos numericos iguais (ex: 20 20),
+        # e muito provavel que seja um ano/valor partido.
+        so_espacos = (" " in trecho) and not any(sep in trecho for sep in "-._")
+        if so_espacos:
+            blocos_trecho = re.findall(r"[A-Z0-9]{2}", trecho)
+            if len(blocos_trecho) == 3 and blocos_trecho[1].isdigit() and blocos_trecho[2].isdigit():
+                if blocos_trecho[1] == blocos_trecho[2]:
+                    continue
+
+        # Preferir candidatos que ja parecem matricula (tem separadores classicos).
+        if "-" in trecho:
+            penalizacao_sem_separador = 0
+        elif any(sep in trecho for sep in " ._"):
+            penalizacao_sem_separador = 1
+        else:
+            penalizacao_sem_separador = 2
 
         preferencia_separador = 0
         if "." in trecho or "_" in trecho:
             preferencia_separador = 1
 
         penalizacao_nao_alfanumerico = sum(1 for ch in trecho if not ch.isalnum())
-        posicao = candidato.start()
         score = (
             penalizacao_sem_separador,
             preferencia_separador,
             penalizacao_nao_alfanumerico,
-            posicao,
+            start,
         )
 
         if melhor is None or score < melhor[0]:
             melhor = (score, matricula)
 
     matricula_final = melhor[1] if melhor else None
+
+    # Nivel C: heuristica de blocos (mata leituras duplas e ruído de caracteres soltos).
+    if not matricula_final:
+        texto_sem_isolados = re.sub(r"\b[A-Z0-9]\b", " ", texto_upper)
+        blocos = re.findall(r"\b[A-Z0-9]{2}\b", texto_sem_isolados)
+
+        blocos_unicos: list[str] = []
+        for bloco in blocos:
+            if not blocos_unicos or blocos_unicos[-1] != bloco:
+                blocos_unicos.append(bloco)
+
+        for i in range(len(blocos_unicos) - 2):
+            candidato_trio = "".join(blocos_unicos[i : i + 3])
+            # Requer pelo menos um bloco com letras, para evitar falsos positivos tipo "20 20 20".
+            if not any(any(ch.isalpha() for ch in bloco) for bloco in blocos_unicos[i : i + 3]):
+                continue
+            matricula_trio = normalizar_matricula(candidato_trio)
+            if matricula_trio:
+                matricula_final = matricula_trio
+                break
 
     resultado_final: ResultadoOCRComRecorte = {
         "texto_bruto": texto_bruto,

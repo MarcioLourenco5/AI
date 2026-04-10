@@ -25,7 +25,7 @@ def _montar_prompt(cidade: str) -> str:
     return (
         f"Diz-me de forma muito resumida quais sao as 3 principais atracoes "
         f"turisticas de {cidade}. Responde exatamente com 3 linhas, uma atracao "
-        "por linha, sem introducao nem conclusao."
+        "por linha, sem introducao nem conclusao e em portugues de Portugal."
     )
 
 
@@ -95,18 +95,7 @@ def obter_atracoes(cidade: str, timeout: float = 45.0) -> ResultadoLLM:
     try:
         with request.urlopen(pedido, timeout=timeout) as resposta_http:
             resposta_bruta = resposta_http.read().decode("utf-8")
-    except socket.timeout:
-        return {
-            "cidade": cidade,
-            "atracoes": [],
-            "resposta_bruta": "",
-            "disponivel": False,
-            "erro": (
-                "O pedido ao Ollama excedeu o tempo limite. "
-                f"Endpoint={OLLAMA_BASE_URL} model={OLLAMA_MODEL} timeout={timeout}s"
-            ),
-        }
-    except TimeoutError:
+    except (socket.timeout, TimeoutError):
         return {
             "cidade": cidade,
             "atracoes": [],
