@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import socket
 from typing import TypedDict
 from urllib import error, request
 
@@ -95,7 +94,7 @@ def obter_atracoes(cidade: str, timeout: float = 45.0) -> ResultadoLLM:
     try:
         with request.urlopen(pedido, timeout=timeout) as resposta_http:
             resposta_bruta = resposta_http.read().decode("utf-8")
-    except (socket.timeout, TimeoutError):
+    except TimeoutError:
         return {
             "cidade": cidade,
             "atracoes": [],

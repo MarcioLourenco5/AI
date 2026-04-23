@@ -1,11 +1,4 @@
-"""Geocoding e heurística por distância em linha reta.
-
-- Para Faro, a aplicação usa heurística fixa (Tabela 2) definida em `dados.py`.
-- Para outros destinos, calculamos heurísticas com base em coordenadas (lat/lon)
-  obtidas via Nominatim (OpenStreetMap) e distância Haversine.
-
-O código é desenhado para permitir testes offline via injeção de `geocoder`.
-"""
+"""Geocoding Nominatim + heurística por distância Haversine."""
 
 from __future__ import annotations
 
@@ -21,7 +14,6 @@ _NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 _USER_AGENT = "AI-Project-OCR/1.0 (educational project; contact: local)"
 
 _CACHE_COORDS: dict[str, tuple[float, float]] = {}
-_CACHE_ERROR: dict[str, ValueError] = {}
 
 
 def geocodificar_cidade_osm(cidade: str, timeout: float = 2.0) -> tuple[float, float]:
@@ -32,10 +24,6 @@ def geocodificar_cidade_osm(cidade: str, timeout: float = 2.0) -> tuple[float, f
     coords = _CACHE_COORDS.get(cidade)
     if coords is not None:
         return coords
-
-    cached_error = _CACHE_ERROR.get(cidade)
-    if cached_error is not None:
-        raise cached_error
 
     query = {
         "q": f"{cidade}, Portugal",
@@ -91,8 +79,7 @@ def distancia_haversine_km(a: tuple[float, float], b: tuple[float, float]) -> fl
     lat1, lon1 = a
     lat2, lon2 = b
 
-    # Raio médio da Terra em km.
-    r = 6371.0
+    r = 6371.0  # Raio médio da Terra em km.
     phi1 = math.radians(lat1)
     phi2 = math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
@@ -108,8 +95,6 @@ def obter_coordenadas_cidade(
     geocoder: Callable[[str], tuple[float, float]] = geocodificar_cidade_osm,
     coordenadas_fixas: Mapping[str, tuple[float, float]] | None = None,
 ) -> tuple[float, float]:
-    """Resolve coordenadas de uma cidade usando coordenadas fixas como 1a opcao."""
-
     cidade = cidade.strip()
     if not cidade:
         raise ValueError("A cidade nao pode ser vazia.")
@@ -128,10 +113,7 @@ def construir_geojson_caminho(
     caminho: Iterable[str],
     resolver: Callable[[str], tuple[float, float]] = obter_coordenadas_cidade,
 ) -> tuple[dict, tuple[str, ...], tuple[tuple[str, float, float], ...]]:
-    """Cria um FeatureCollection GeoJSON (points + LineString) para um caminho.
-
-    Devolve (geojson, cidades_sem_coords, pontos).
-    """
+    """Devolve (geojson FeatureCollection, cidades_sem_coords, pontos)."""
 
     pontos: list[tuple[str, float, float]] = []
     sem_coords: list[str] = []

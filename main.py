@@ -1,4 +1,4 @@
-"""Aplicacao Streamlit para demonstracao do trabalho."""
+"""Aplicação Streamlit: OCR de matrícula, procura de rotas e guia turístico."""
 
 from __future__ import annotations
 

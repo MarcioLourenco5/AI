@@ -89,18 +89,18 @@ def obter_status_detector_matricula() -> tuple[bool, str | None]:
     return True, None
 
 
+@lru_cache(maxsize=1)
 def obter_leitor_easyocr() -> Any:
     easyocr = _carregar_easyocr()
     return easyocr.Reader(["en"], gpu=False)
 
 
 def limpar_cache_easyocr() -> None:
-    return
+    obter_leitor_easyocr.cache_clear()
 
 
 @lru_cache(maxsize=4)
 def obter_modelo_yolo(pesos: str) -> Any:
-    # Cache per `pesos`, but still respect test patches of _carregar_yolo.
     YOLO = _carregar_yolo()
     return YOLO(pesos)
 
@@ -189,11 +189,6 @@ def _recortar_matricula_com_yolo(
     pesos: str = "keremberke/yolov8n-license-plate",
     margem: float = 0.15,
 ) -> bytes | None:
-    """Tenta detetar e recortar a matrícula.
-
-    Retorna o recorte (PNG) ou None se não houver deteção/YOLO indisponível.
-    """
-
     from PIL import Image
 
     imagem = Image.open(io.BytesIO(imagem_bytes)).convert("RGB")
@@ -299,9 +294,6 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
 
     texto_bruto = " ".join(fragmentos).strip()
 
-    # Nivel A: tentar normalizar cada fragmento individualmente.
-    # So faz sentido para fragmentos curtos; em texto longo pode normalizar os 6 primeiros
-    # caracteres e gerar falso positivo (ex: "Fatura ...").
     melhor_fragmento: tuple[tuple[int, int, int], str] | None = None
     for fragmento in fragmentos:
         if len(fragmento) > 20:
@@ -330,8 +322,6 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
             resultado["imagem_recortada"] = recorte
         return resultado
 
-    # Nivel B: procurar candidatos no meio de texto misturado (faturas, stands, etc.).
-    # Evita falsos positivos ao exigir separadores OU 6 caracteres exatos.
     padrao_rigoroso = r"\b(?:[A-Z0-9]{6}|[A-Z0-9]{2}[-\s._]+[A-Z0-9]{2}[-\s._]+[A-Z0-9]{2})\b"
     texto_upper = texto_bruto.upper()
     candidatos = list(re.finditer(padrao_rigoroso, texto_upper))
@@ -345,9 +335,7 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
 
         start = candidato.start()
 
-        # Guard contra casos do tipo "DE 2020" -> "DE 20 20".
-        # Se o candidato so usa espacos e o match contem 2 blocos numericos iguais (ex: 20 20),
-        # e muito provavel que seja um ano/valor partido.
+        # Bloqueia "DE 2020" -> "DE 20 20": separadores só-espaço com dois blocos numéricos iguais no fim são datas, não matrículas.
         so_espacos = (" " in trecho) and not any(sep in trecho for sep in "-._")
         if so_espacos:
             blocos_trecho = re.findall(r"[A-Z0-9]{2}", trecho)
@@ -355,7 +343,6 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
                 if blocos_trecho[1] == blocos_trecho[2]:
                     continue
 
-        # Preferir candidatos que ja parecem matricula (tem separadores classicos).
         if "-" in trecho:
             penalizacao_sem_separador = 0
         elif any(sep in trecho for sep in " ._"):
@@ -380,7 +367,6 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
 
     matricula_final = melhor[1] if melhor else None
 
-    # Nivel C: heuristica de blocos (mata leituras duplas e ruído de caracteres soltos).
     if not matricula_final:
         texto_sem_isolados = re.sub(r"\b[A-Z0-9]\b", " ", texto_upper)
         blocos = re.findall(r"\b[A-Z0-9]{2}\b", texto_sem_isolados)
@@ -392,7 +378,7 @@ def ler_matricula_de_upload(imagem_bytes: bytes) -> ResultadoOCR:
 
         for i in range(len(blocos_unicos) - 2):
             candidato_trio = "".join(blocos_unicos[i : i + 3])
-            # Requer pelo menos um bloco com letras, para evitar falsos positivos tipo "20 20 20".
+            # Exige pelo menos um bloco com letras para evitar falsos positivos tipo "20 20 20".
             if not any(any(ch.isalpha() for ch in bloco) for bloco in blocos_unicos[i : i + 3]):
                 continue
             matricula_trio = normalizar_matricula(candidato_trio)

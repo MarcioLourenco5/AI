@@ -55,6 +55,10 @@ class FakeEasyOCRRuidoDuplicado:
 
 
 class OCRTests(unittest.TestCase):
+    def setUp(self) -> None:
+        ocr.limpar_cache_easyocr()
+        ocr.limpar_cache_yolo()
+
     def test_valida_os_quatro_formatos_classicos(self) -> None:
         matriculas = ("AA-00-AA", "00-AA-00", "00-00-AA", "AA-00-00")
 

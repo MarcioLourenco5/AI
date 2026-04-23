@@ -1,9 +1,4 @@
-"""Dados do dominio do trabalho pratico.
-
-Este modulo concentra as cidades canonicas, as ligacoes base entre cidades,
-o grafo bidirecional derivado dessas ligacoes e a heuristica de distancia em
-linha reta ate Faro.
-"""
+"""Cidades, grafo bidirecional, heurística para Faro e coordenadas."""
 
 from __future__ import annotations
 
@@ -65,8 +60,6 @@ CIDADES = (
     VISEU,
 ) = CIDADES
 
-# As ligacoes sao declaradas uma vez e o grafo final e construido
-# automaticamente nos dois sentidos.
 ARESTAS_BASE = (
     (AVEIRO, PORTO, 68),
     (AVEIRO, VISEU, 95),
@@ -125,9 +118,7 @@ HEURISTICA_FARO = {
     VISEU: 363,
 }
 
-# Coordenadas base para suporte ao modo "híbrido" no mapa.
-# - Faro e' sempre resolvido offline.
-# - Outras cidades podem ser resolvidas via geocoding online.
+# Coordenadas offline; usadas como 1.ª opção antes de cair para Nominatim.
 COORDENADAS_CIDADES: dict[str, tuple[float, float]] = {
     AVEIRO: (40.6405, -8.6538),
     BRAGA: (41.5454, -8.4265),
@@ -170,8 +161,6 @@ def construir_grafo_bidirecional(
     arestas: Iterable[tuple[str, str, int]],
     cidades: Iterable[str] = CIDADES,
 ) -> dict[str, dict[str, int]]:
-    """Constroi um grafo com ligacoes nos dois sentidos a partir das arestas base."""
-
     cidades_canonicas = tuple(cidades)
     cidades_conhecidas = set(cidades_canonicas)
     grafo = {cidade: {} for cidade in cidades_canonicas}
@@ -195,8 +184,6 @@ def construir_grafo_bidirecional(
 
 
 def contar_ligacoes_nao_direcionadas(grafo: Mapping[str, Mapping[str, int]]) -> int:
-    """Conta ligacoes unicas ignorando a direcao."""
-
     ligacoes = {
         (tuple(sorted((origem, destino))), distancia)
         for origem, vizinhos in grafo.items()
@@ -210,8 +197,6 @@ def gerar_relatorio_validacao(
     grafo: Mapping[str, Mapping[str, int]],
     heuristica: Mapping[str, int],
 ) -> RelatorioValidacao:
-    """Gera um relatorio com os principais indicadores de consistencia."""
-
     cidades_canonicas = tuple(cidades)
     conjunto_canonico = set(cidades_canonicas)
     cidades_do_grafo = set(grafo)
@@ -252,8 +237,6 @@ def validar_dados(
     grafo: Mapping[str, Mapping[str, int]] | None = None,
     heuristica: Mapping[str, int] = HEURISTICA_FARO,
 ) -> RelatorioValidacao:
-    """Valida o conjunto de dados e devolve um resumo util para inspeccao."""
-
     if grafo is None:
         grafo = GRAFO
 

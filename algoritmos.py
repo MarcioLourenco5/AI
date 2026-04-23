@@ -1,8 +1,4 @@
-"""Motor de procura da Fase 2.
-
-Implementa os algoritmos pedidos no enunciado com um formato de saida
-uniforme e rastreio por iteracao.
-"""
+"""Algoritmos de procura (UCS, DLS, Sôfrega, A*) com rastreio por iteração."""
 
 from __future__ import annotations
 
